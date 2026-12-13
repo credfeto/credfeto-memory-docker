@@ -6,6 +6,7 @@ on:
       - "main"
     paths:
       - ".github/workflows/update-egress-ranges.yml"
+      - ".github/actions/commit/**"
       - "firewall/update-github-egress-ranges"
       - "firewall/update-cloudflare-egress-ranges"
   schedule:
