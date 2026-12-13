@@ -20,6 +20,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 ### Changed
 - All containers use `restart: always` instead of `unless-stopped`, so they come back after a reboot
 - git-backup image is published to ghcr.io/credfeto/memory-git-backup so watchtower can update it
+- Use the shared commit action instead of git-auto-commit-action in the update egress ranges workflow
 ### Deprecated
 ### Removed
 - Removed unused .NET global.json and template solution - issue #4
