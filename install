@@ -3,6 +3,8 @@
 # there yet, creates a folder per space, pulls and starts the containers, then
 # registers each space's folder as its Basic Memory project.
 # Run as root from a clone of this repository after creating memory/.env: ./install
+# After that, ./update (and memory-update.timer, which it installs) keeps the
+# stack current and runs this script again when the repo changes.
 set -eu
 
 BASEDIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -54,7 +56,8 @@ done
 firewall-cmd --reload >/dev/null
 
 cd "$STACK"
-docker compose pull && docker compose up -d
+docker compose pull || { echo "install: docker compose pull failed" >&2; exit 1; }
+docker compose up -d --remove-orphans || { echo "install: docker compose up failed" >&2; exit 1; }
 
 for space in dev netadmin; do
     container="basic-memory-$space"
