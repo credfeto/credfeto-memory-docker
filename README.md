@@ -37,7 +37,7 @@ Basic Memory and the wiki use host networking, so their outbound traffic is the 
 Two timers keep it current:
 
 - `mem-egress-refresh.timer` (30 seconds after boot, then every 10 minutes) rebuilds the address sets for destinations without a stable address: names resolved from DNS (each address stays allowed for 7 days after it was last seen), plus GitHub's and Cloudflare's published ranges (`firewall/github-egress-ranges` and `firewall/cloudflare-egress-ranges`). It only loads the table when it differs from the loaded one.
-- `mem-firewall-sync.timer` (every 15 minutes) pulls the checkout and re-runs `firewall/configure` when anything under `firewall/` changed since the commit it last applied. Container and compose changes still wait for `./install`.
+- `mem-firewall-sync.timer` (every 15 minutes) pulls the checkout and re-runs `firewall/configure` when anything under `firewall/` changed since the commit it last applied. It skips a run while `./update` is running. Container and compose changes are applied by `memory-update.timer` (see [Scheduled updates](#scheduled-updates)).
 
 The `Repo: Update egress ranges` workflow regenerates the two range files daily and commits any change to main, refusing a list that has shrunk by more than a fifth.
 
@@ -60,6 +60,36 @@ sudo nft list table inet mem_egress
 3. `./install` (as root; needs firewalld running, as on a credfeto-setup-arch-vm host). It opens the service ports to `TRAEFIK_HOSTS` only, clones the notes repo, creates `dev/` and `netadmin/`, starts the stack and registers each space's folder as its `main` project.
 
 Then add the routes from `traefik/dynamic.example.yml` to the Traefik hosts. MCP endpoints: `https://<memory host>/dev/mcp` and `/netadmin/mcp` (Basic Memory serves streamable HTTP on `/mcp`; Traefik strips the space prefix). Wiki: `https://<wiki host>/`.
+
+Finally run `./update` once, which installs the update timer (see below).
+
+## Scheduled updates
+
+`./update` installs and enables `memory-update.timer`, which runs `./update` as root through `memory-update.service` once an hour, at a fixed minute with no random delay. Nothing else updates the containers.
+
+Each run:
+
+1. Refreshes the egress table, pulls the checkout (`git pull --ff-only`) and, when that brought new commits, re-runs the new `./update` once.
+2. When run by hand, or when the checkout is at a commit `./update` has not applied yet (including commits `mem-firewall-sync.timer` pulled), runs `./install`: firewalld rules, `docker compose pull`, `docker compose up -d --remove-orphans`, the Basic Memory projects and `firewall/configure`.
+3. Otherwise (a scheduled run with nothing new), runs only `docker compose pull` and `docker compose up -d --remove-orphans` in `memory/`, which recreates only the containers whose image or config changed. A run with nothing new recreates nothing.
+4. Removes unused images (`docker image prune -f`).
+5. Exits non-zero on any failure, so a failed run shows in `systemctl --failed`.
+
+A manual `./update` and the timer both hold `/run/memory-update.lock`, so they never overlap: a manual run while the timer's run is active stops with an error, and a timer run while a manual one is active is skipped. Run it by hand as root or as a user with sudo. As root, `./update` runs git as the checkout's owner, so the scheduled pull leaves no root-owned files in the checkout.
+
+| Variable        | Required | Default | Description                                                           |
+|-----------------|----------|---------|-----------------------------------------------------------------------|
+| `UPDATE_MINUTE` | No       | `17`    | Minute past each hour (`0`-`59`) at which `memory-update.timer` runs. |
+
+`UPDATE_MINUTE` goes in `memory/.env`. Anything other than a single minute `0`-`59` makes `./update` fail. After changing it, run `./update` to apply it.
+
+To update by hand and check the timer:
+
+```sh
+./update
+systemctl list-timers memory-update.timer
+journalctl -u memory-update.service --since -1d
+```
 
 ## Adding a space
 
