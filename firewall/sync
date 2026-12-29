@@ -1,13 +1,14 @@
 #!/bin/sh
 
-# Keeps the memory server's firewall in step with the repo between ./install
+# Keeps the memory server's firewall in step with the repo between ../update
 # runs: refreshes the egress table, pulls the checkout, and re-runs
 # ./configure when anything under firewall/ changed since the commit
 # ./configure last applied (for example the daily egress-ranges commit). It
-# does not run ../install: container and compose changes still wait for that.
+# does not run ../install: container and compose changes wait for ../update
+# (memory-update.timer, hourly).
 #
-# Nothing else pulls this checkout (there is no ./update timer or watchtower
-# on this stack), so the sync does the pull itself.
+# A run that finds ../update running skips: that run pulls and applies the
+# firewall itself. As root, git runs as the checkout's owner, as in ../update.
 #
 # Runs as root via mem-firewall-sync.timer, which ./configure installs.
 
@@ -21,10 +22,40 @@ die() {
 [ "$(id -u)" -eq 0 ] || die "must run as root"
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-REPO_DIR="$(git -C "${SCRIPT_DIR}" rev-parse --show-toplevel)"
+REPO_DIR="$(dirname "${SCRIPT_DIR}")"
+# Keep in sync with ../update.
+UPDATE_LOCK_FILE="/run/memory-update.lock"
 # Keep in sync with ./configure.
 APPLIED_HEAD_FILE="/var/lib/credfeto-memory-docker/firewall-applied-head"
 FIREWALL_PATH="firewall"
+
+# Skip while ../update runs; hold its lock for the rest of this run so an
+# update does not pull at the same time.
+exec 8> "${UPDATE_LOCK_FILE}"
+if ! flock -n 8; then
+    echo "firewall-sync: ./update is running; skipping"
+    exit 0
+fi
+
+REPO_OWNER="$(stat -c %U "${REPO_DIR}/.git")" || die "could not find the owner of ${REPO_DIR}/.git"
+
+# Runs git in the checkout as its owner, so the pull neither trips git's
+# safe.directory check nor leaves root-owned files in .git.
+repo_git() {
+    if [ "${REPO_OWNER}" != "root" ]; then
+        owner_home="$(getent passwd "${REPO_OWNER}" | cut -d: -f6)"
+        [ -n "${owner_home}" ] || die "could not find the home directory of ${REPO_OWNER}"
+        runuser -u "${REPO_OWNER}" -- env HOME="${owner_home}" git -C "${REPO_DIR}" "$@"
+    else
+        git -C "${REPO_DIR}" "$@"
+    fi
+}
+
+# ./configure's own read-only git call runs as root.
+GIT_CONFIG_COUNT=1
+GIT_CONFIG_KEY_0=safe.directory
+GIT_CONFIG_VALUE_0="${REPO_DIR}"
+export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 
 # Refresh the table BEFORE the pull: the pull itself needs github.com, whose
 # address rotates often, so a stale set would block the fetch that keeps this
@@ -34,14 +65,14 @@ if [ -x /usr/local/bin/mem-egress ]; then
     /usr/local/bin/mem-egress || echo "firewall-sync: warning: egress refresh failed" >&2
 fi
 
-git -C "${REPO_DIR}" pull --ff-only || die "git pull failed; will retry on the next run"
+repo_git pull --ff-only || die "git pull failed; will retry on the next run"
 
-HEAD="$(git -C "${REPO_DIR}" rev-parse HEAD)"
+HEAD="$(repo_git rev-parse HEAD)"
 APPLIED="$(cat "${APPLIED_HEAD_FILE}" 2> /dev/null || true)"
 
-if [ -n "${APPLIED}" ] && git -C "${REPO_DIR}" cat-file -e "${APPLIED}^{commit}" 2> /dev/null; then
+if [ -n "${APPLIED}" ] && repo_git cat-file -e "${APPLIED}^{commit}" 2> /dev/null; then
     [ "${APPLIED}" != "${HEAD}" ] || exit 0
-    CHANGED="$(git -C "${REPO_DIR}" diff --name-only "${APPLIED}..${HEAD}" -- "${FIREWALL_PATH}")"
+    CHANGED="$(repo_git diff --name-only "${APPLIED}..${HEAD}" -- "${FIREWALL_PATH}")"
     if [ -z "${CHANGED}" ]; then
         # Nothing firewall-related: move the record on so later diffs stay short.
         printf '%s\n' "${HEAD}" > "${APPLIED_HEAD_FILE}"
