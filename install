@@ -63,7 +63,11 @@ for space in dev netadmin; do
     container="basic-memory-$space"
     docker exec "$container" basic-memory project create main /app/data 2>/dev/null || true
     docker exec "$container" basic-memory project set-default main 2>/dev/null || true
-    docker exec "$container" basic-memory reindex 2>/dev/null || true
+    # Full-text index only: the embeddings pass downloads a model through an egress
+    # path the firewall blocks by design, and hangs rather than fails (#26). The
+    # image has no switch to turn semantic search off, so skip it with --search
+    # and cap the run so a stuck reindex can never hold the update lock.
+    timeout 300 docker exec "$container" basic-memory reindex --search 2>/dev/null || true
 done
 
 # Egress lockdown (nftables table inet mem_egress); observation mode (log
