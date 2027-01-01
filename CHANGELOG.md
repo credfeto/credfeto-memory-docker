@@ -19,6 +19,7 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 ### Fixed
 - git-backup: retry a failed backup round once after BACKUP_RETRY_SECONDS (default 30)
 - Set persist-credentials on checkout steps and fix zizmor findings
+- ./install reindexes full-text only with a 300 s cap, so a blocked embedding download cannot hang it
 ### Changed
 - All containers use `restart: always` instead of `unless-stopped`, so they come back after a reboot
 - git-backup image is published to ghcr.io/credfeto/memory-git-backup so watchtower can update it
