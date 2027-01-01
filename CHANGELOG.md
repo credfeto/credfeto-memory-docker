@@ -10,18 +10,19 @@ Please ADD ALL Changes to the UNRELEASED SECTION and not a specific release
 
 ## [Unreleased]
 ### Security
-- Host egress firewall (`firewall/configure`): nftables `inet mem_egress`, observe-only until enforced
+- Host egress firewall (`firewall/configure`): nftables `inet mem_egress`, logs only until enforced
 - `TRAEFIK_HOSTS` in `memory/.env.example` lists only the reverse proxies' DMZ VLAN addresses
-- `TRAEFIK_HOSTS` in `memory/.env.example` adds the proxies' DMZ VLAN addresses alongside Servers ones
+- `TRAEFIK_HOSTS` in `memory/.env.example` adds the proxies' DMZ VLAN addresses to the Servers ones
 ### Added
 - `Repo: Update egress ranges` workflow refreshes GitHub and Cloudflare egress ranges daily
+- `./update` and memory-update.timer pull the repo and images hourly at UPDATE_MINUTE (#24)
 ### Fixed
 - git-backup: retry a failed backup round once after BACKUP_RETRY_SECONDS (default 30)
 - Set persist-credentials on checkout steps and fix zizmor findings
 ### Changed
 - All containers use `restart: always` instead of `unless-stopped`, so they come back after a reboot
 - git-backup image is published to ghcr.io/credfeto/memory-git-backup so watchtower can update it
-- Use the shared commit action instead of git-auto-commit-action in the update egress ranges workflow
+- Use the shared commit action, not git-auto-commit-action, in the update egress ranges workflow
 - Egress ranges workflow also runs when .github/actions/commit changes - issue #13
 - git-backup image pins its git and openssh-client package versions
 ### Deprecated
@@ -49,7 +50,7 @@ Releases that have at least been deployed to staging, BUT NOT necessarily releas
 
 ## [0.0.1] - 2026-10-31
 ### Added
-- Shared agent memory stack: per-space Basic Memory MCP servers, a Gollum wiki and git backup sidecar
+- Shared agent memory stack: per-space Basic Memory MCP servers, Gollum wiki and git backup sidecar
 ### Changed
 - SDK - Updated DotNet SDK to 10.0.403
 
